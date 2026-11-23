@@ -13,14 +13,15 @@ const TYPES = [
 ] as const;
 const FACINGS = ["", "east", "west", "north", "south", "north_east", "north_west", "south_east", "south_west"];
 const STATUSES = ["available", "token", "sold", "withdrawn"];
+const HAS_BHK = ["flat", "builder_floor", "kothi", "other"];
 
 type Form = {
-  property_type: string; listing_type: string; sector: string; size: string; floor: string;
+  property_type: string; listing_type: string; sector: string; size: string; bhk: string; floor: string;
   facing: string; park_facing: boolean; price: string; status: string; owner_name: string;
   owner_phone: string; source: string; exclusive: boolean; notes: string; is_public: boolean; noc: string;
 };
 const BLANK: Form = {
-  property_type: "", listing_type: "sale", sector: "", size: "", floor: "", facing: "",
+  property_type: "", listing_type: "sale", sector: "", size: "", bhk: "", floor: "", facing: "",
   park_facing: false, price: "", status: "available", owner_name: "", owner_phone: "",
   source: "direct_owner", exclusive: false, notes: "", is_public: false, noc: "",
 };
@@ -50,7 +51,8 @@ export default function PropertyForm({ id }: { id: string | null }) {
         if (error || !data) { setMsg(error?.message ?? "Not found"); return; }
         setF({
           property_type: data.property_type, listing_type: data.listing_type, sector: data.sector,
-          size: String(N.fromSqyd(data.size_sqyd, N.sizeUnit(data.property_type))), floor: data.floor ?? "", facing: data.facing ?? "",
+          size: data.size_sqyd == null ? "" : String(N.fromSqyd(data.size_sqyd, N.sizeUnit(data.property_type))),
+          bhk: data.bhk ?? "", floor: data.floor ?? "", facing: data.facing ?? "",
           park_facing: data.park_facing, price: data.price_inr == null ? "" : N.formatINR(data.price_inr).replace("₹", ""),
           status: data.status, owner_name: data.owner?.name ?? "", owner_phone: data.owner?.phone ?? "",
           source: data.source ?? "direct_owner", exclusive: data.exclusive, notes: data.notes ?? "", noc: data.noc ?? "",
@@ -64,12 +66,16 @@ export default function PropertyForm({ id }: { id: string | null }) {
   const type = N.parseType(f.property_type);
   const sector = N.parseSector(f.sector, sectors);
   const unit = N.sizeUnit(type.value);
-  const size = N.parseSize(f.size, unit);
+  const bhk = N.parseBhk(f.bhk);
+  // A flat needs a size or a BHK; everything else needs a size.
+  const size: N.Parsed<number> = type.value === "flat" && bhk.value && !f.size.trim() ? { value: null } : N.parseSize(f.size, unit);
   // Price optional: blank → null.
   const price: N.Parsed<number> = f.price.trim() ? N.parsePrice(f.price, size.value, f.listing_type) : { value: null };
   const phone = f.owner_phone.trim() ? N.parsePhone(f.owner_phone) : { value: null };
   const errors = [
-    type.error && "Pick a type", sector.error && `Sector: ${sector.error}`, size.error && `Size: ${size.error}`,
+    type.error && "Pick a type", sector.error && `Sector: ${sector.error}`,
+    size.error && (type.value === "flat" && size.error === "Required" ? "Size or BHK is required" : `Size: ${size.error}`),
+    bhk.error && HAS_BHK.includes(type.value ?? "") && `BHK: ${bhk.error}`,
     price.error && `Price: ${price.error}`, phone.error && `Phone: ${phone.error}`,
     !id && !phone.value && "Owner phone is required",
   ].filter(Boolean) as string[];
@@ -83,10 +89,10 @@ export default function PropertyForm({ id }: { id: string | null }) {
       // Server-side check: staff learn only "similar exists", not the other listing.
       const { data: dup } = await supabase.rpc("similar_property_exists", {
         p_sector: sector.value, p_type: type.value, p_listing: f.listing_type,
-        p_size: size.value, p_price: price.value });
+        p_size: size.value, p_price: price.value, p_bhk: bhk.value, p_floor: f.floor.trim() || null });
       if (dup) {
         setBusy(false);
-        setDupWarn("A similar property (same sector, type, size, price within 5%) already exists.");
+        setDupWarn(`A similar property (same sector, type, ${size.value == null ? "BHK" : "size"}, price within 5%) already exists.`);
         return;
       }
     }
@@ -99,7 +105,7 @@ export default function PropertyForm({ id }: { id: string | null }) {
 
       const { error } = await supabase.rpc("save_property_guarded", { p: {
         id: pid, property_type: type.value, listing_type: f.listing_type, sector: sector.value,
-        size_sqyd: size.value, floor: f.floor, facing: f.facing, park_facing: f.park_facing,
+        size_sqyd: size.value, bhk: HAS_BHK.includes(type.value ?? "") ? bhk.value : null, floor: f.floor, facing: f.facing, park_facing: f.park_facing,
         price_inr: price.value, status: f.status, source: f.source, exclusive: f.exclusive, noc: N.nocApplies(type.value, f.listing_type) ? f.noc : "",
         owner_name: f.owner_name.trim(), owner_phone: phone.value ?? "", notes: f.notes.trim(),
         photos: [...keep, ...uploaded], is_public: f.is_public,
@@ -129,7 +135,7 @@ export default function PropertyForm({ id }: { id: string | null }) {
     return (
       <main className="pf">
         <h1>Saved ✓</h1>
-        <p>{TYPES.find((t) => t[0] === type.value)?.[1]} · {sector.value} · {N.formatSize(size.value!, type.value!)} · {N.formatINR(price.value)}</p>
+        <p>{TYPES.find((t) => t[0] === type.value)?.[1]} · {sector.value} · {N.formatSize(size.value, type.value!, bhk.value)} · {N.formatINR(price.value)}</p>
         <div className="pf-actions">
           <button className="primary" onClick={addAnother}>Add another</button>
           <a className="btn" href={`/inventory/property?id=${savedId}`}>Edit this one</a>
@@ -166,9 +172,16 @@ export default function PropertyForm({ id }: { id: string | null }) {
 
       <div className="pf-row">
         <div>
-          <label className="pf-label">Size ({N.unitLabel(unit)}) *</label>
+          <label className="pf-label">Size ({N.unitLabel(unit)}) {type.value === "flat" ? <span className="muted">(or BHK)</span> : "*"}</label>
           <input inputMode="decimal" placeholder={unit === "sqft" ? "1200" : "200"} value={f.size} onChange={(e) => set("size", e.target.value)} />
         </div>
+        {HAS_BHK.includes(type.value ?? "") && (
+          <div>
+            <label className="pf-label">BHK <span className="muted">{type.value === "flat" ? "(or size)" : "(optional)"}</span></label>
+            <input placeholder="3 / 3+1" value={f.bhk} onChange={(e) => set("bhk", e.target.value)} />
+            {bhk.error && <div className="bad">{bhk.error}</div>}
+          </div>
+        )}
         <div>
           <label className="pf-label">{f.listing_type === "rent" ? "Rent / month" : "Price"} <span className="muted">(optional)</span></label>
           <input placeholder={f.listing_type === "rent" ? "45k / 45000" : "1.10 cr / 90 L / @110"} value={f.price}

@@ -11,7 +11,7 @@ const STALE_DAYS = 30;
 const PAGE = 200;
 
 type Row = {
-  id: string; property_type: string; listing_type: string; sector: string; size_sqyd: number;
+  id: string; property_type: string; listing_type: string; sector: string; size_sqyd: number | null; bhk: string | null;
   floor: string | null; facing: string | null; park_facing: boolean; price_inr: number | null;
   status: string; source: string; exclusive: boolean; notes: string | null; is_public: boolean; entry_method: string; noc: string | null;
   last_verified_at: string; owner: { name: string | null; phone: string | null } | null;
@@ -20,9 +20,10 @@ type Row = {
 type Filters = {
   q: string; sector: string; type: string; listing: string; status: string;
   minPrice: string; maxPrice: string; minSize: string; maxSize: string; staleOnly: boolean; entry: string; noc: string;
+  bhk: string;
 };
 const EMPTY: Filters = { q: "", sector: "", type: "", listing: "", status: "available",
-  minPrice: "", maxPrice: "", minSize: "", maxSize: "", staleOnly: false, entry: "", noc: "" };
+  minPrice: "", maxPrice: "", minSize: "", maxSize: "", staleOnly: false, entry: "", noc: "", bhk: "" };
 
 const label = (s: string) => s.replace(/_/g, " ");
 const daysAgo = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 864e5);
@@ -68,6 +69,8 @@ function Inventory() {
     const maxS = filters.maxSize ? parseSize(filters.maxSize, su).value : null;
     if (minS) q = q.gte("size_sqyd", minS);
     if (maxS) q = q.lte("size_sqyd", maxS);
+    // "3" matches 3 and 3+1, 3+2…
+    if (filters.bhk) q = q.or(`bhk.eq.${filters.bhk},bhk.like.${filters.bhk}+*`);
     if (filters.entry) q = q.eq("entry_method", filters.entry);
     // NOC only applies to plots for sale, so a NOC filter limits results to those.
     if (filters.noc) q = q.eq("listing_type", "sale").in("property_type", NOC_TYPES);
@@ -112,6 +115,10 @@ function Inventory() {
         <select value={f.type} onChange={(e) => set("type", e.target.value)}>
           <option value="">All types</option>
           {TYPES.map((t) => <option key={t} value={t}>{label(t)}</option>)}
+        </select>
+        <select value={f.bhk} onChange={(e) => set("bhk", e.target.value)}>
+          <option value="">Any BHK</option>
+          {["1", "2", "3", "4", "5"].map((n) => <option key={n} value={n}>{n} BHK</option>)}
         </select>
         <select value={f.listing} onChange={(e) => set("listing", e.target.value)}>
           <option value="">Sale + rent</option><option value="sale">Sale</option><option value="rent">Rent</option>
@@ -165,7 +172,7 @@ function Inventory() {
                     {nocApplies(r.property_type, r.listing_type) && r.noc === "no" && <span className="pill"> no NOC</span>}
                     {r.entry_method === "bulk" && <span className="pill" title="Added via bulk import"> bulk</span>}
                   </td>
-                  <td className="c">{formatSize(r.size_sqyd, r.property_type)}</td>
+                  <td className="c">{formatSize(r.size_sqyd, r.property_type, r.bhk)}</td>
                   <td className="c">
                     {[r.floor, r.facing && label(r.facing), r.park_facing && "park"].filter(Boolean).join(" · ") || "—"}
                   </td>

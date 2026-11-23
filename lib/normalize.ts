@@ -71,7 +71,19 @@ export const leadSizeUnit = (types: string[]): SizeUnit =>
 export const unitLabel = (u: SizeUnit) => (u === "sqft" ? "sq ft" : "sq yd");
 const round2 = (n: number) => Math.round(n * 100) / 100;
 export const fromSqyd = (sqyd: number, u: SizeUnit) => (u === "sqft" ? Math.round(Number(sqyd) * 9) : round2(Number(sqyd)));
-export const formatSize = (sqyd: number, type: string) => `${fromSqyd(sqyd, sizeUnit(type))} ${unitLabel(sizeUnit(type))}`;
+// "3+1 BHK · 1576 sq ft", "3 BHK", "200 sq yd". Flats may have a BHK and no size.
+export const formatSize = (sqyd: number | null, type: string, bhk?: string | null) =>
+  [bhk && `${bhk} BHK`, sqyd != null && `${fromSqyd(sqyd, sizeUnit(type))} ${unitLabel(sizeUnit(type))}`]
+    .filter(Boolean).join(" · ") || "—";
+
+// "3", "3bhk", "3 BHK", "3+1", "3 + 1 bhk" → "3" / "3+1". Blank → null.
+export function parseBhk(input: unknown): Parsed<string | null> {
+  const s = clean(input).toLowerCase();
+  if (!s) return ok(null);
+  const m = s.match(/^(\d{1,2})\s*(?:\+\s*(\d))?\s*(?:b\.?\s*h\.?\s*k\.?)?$/);
+  if (!m || +m[1] < 1 || +m[1] > 10) return err(`Can't read BHK "${input}" (use 3 or 3+1)`);
+  return ok(m[2] ? `${m[1]}+${m[2]}` : m[1]);
+}
 
 // Returns sq yd. "200", "200 gaj", "1200 sqft" — an explicit unit overrides the default.
 export function parseSize(input: unknown, defaultUnit: SizeUnit = "sqyd"): Parsed<number> {

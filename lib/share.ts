@@ -2,7 +2,7 @@ import { formatINR, formatSize, nocApplies } from "./normalize";
 import { photoUrl } from "./photos";
 
 export type ShareProperty = {
-  property_type: string; listing_type: string; sector: string; size_sqyd: number;
+  property_type: string; listing_type: string; sector: string; size_sqyd: number | null; bhk?: string | null;
   floor: string | null; facing: string | null; park_facing: boolean; price_inr: number | null; photos?: string[] | null;
   noc?: string | null;
 };
@@ -13,7 +13,7 @@ const label = (s: string) => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUp
 export function propertyMessage(p: ShareProperty): string {
   const lines = [
     `*${label(p.property_type)} for ${p.listing_type} — ${p.sector}, Faridabad*`,
-    `Size: ${formatSize(p.size_sqyd, p.property_type)}`,
+    `Size: ${formatSize(p.size_sqyd, p.property_type, p.bhk)}`,
     p.floor && `Floor: ${p.floor}`,
     (p.facing || p.park_facing) && `Facing: ${[p.facing && label(p.facing), p.park_facing && "Park facing"].filter(Boolean).join(" · ")}`,
     p.price_inr == null

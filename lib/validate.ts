@@ -6,6 +6,7 @@ export const COLUMNS = [
   { key: "listing_type", label: "Sale/Rent", hint: "sale" },
   { key: "sector", label: "Sector", required: true, hint: "21 / Sec 21" },
   { key: "size_sqyd", label: "Size", required: true, hint: "sq yd; flats: sq ft" },
+  { key: "bhk", label: "BHK", hint: "3 / 3+1 (flats: size or BHK)" },
   { key: "floor", label: "Floor", hint: "GF / FF / Full" },
   { key: "facing", label: "Facing", hint: "E / NE" },
   { key: "park_facing", label: "Park", hint: "yes/no" },
@@ -25,7 +26,7 @@ export const emptyRow = (): RawRow =>
   Object.fromEntries(COLUMNS.map((c) => [c.key, ""])) as RawRow;
 
 export type CleanRow = {
-  property_type: string; listing_type: string; sector: string; size_sqyd: number;
+  property_type: string; listing_type: string; sector: string; size_sqyd: number | null; bhk: string | null;
   floor: string | null; facing: string | null; park_facing: boolean; price_inr: number | null;
   status: string; owner_name: string | null; owner_phone: string; source: string;
   exclusive: boolean; noc: string | null; notes: string | null;
@@ -49,7 +50,11 @@ export function validateRow(r: RawRow, sectors: string[]): RowResult {
   const property_type = take("property_type", N.parseType(r.property_type));
   const listing_type = take("listing_type", N.parseListing(r.listing_type));
   const sector = take("sector", N.parseSector(r.sector, sectors));
-  const size_sqyd = take("size_sqyd", N.parseSize(r.size_sqyd, N.sizeUnit(property_type)));
+  const bhk = take("bhk", N.parseBhk(r.bhk));
+  // A flat needs a size or a BHK (brokers rarely quote sq ft); everything else needs a size.
+  const sizeOptional = property_type === "flat" && !!bhk && !String(r.size_sqyd ?? "").trim();
+  const size_sqyd = sizeOptional ? null : take("size_sqyd", N.parseSize(r.size_sqyd, N.sizeUnit(property_type)));
+  if (errors.size_sqyd === "Required" && property_type === "flat") errors.size_sqyd = "Size or BHK required";
   const facing = take("facing", N.parseFacing(r.facing));
   const park_facing = take("park_facing", N.parseBool(r.park_facing));
   // Price is optional: blank → null (many broker posts have none).
@@ -69,7 +74,7 @@ export function validateRow(r: RawRow, sectors: string[]): RowResult {
   return {
     errors, warnings,
     clean: {
-      property_type: property_type!, listing_type: listing_type!, sector: sector!, size_sqyd: size_sqyd!,
+      property_type: property_type!, listing_type: listing_type!, sector: sector!, size_sqyd, bhk,
       floor: String(r.floor ?? "").trim() || null, facing, park_facing: park_facing!, price_inr,
       status: status!, owner_name: String(r.owner_name ?? "").trim() || null, owner_phone: owner_phone!,
       source: source!, exclusive: exclusive!, noc, notes: String(r.notes ?? "").trim() || null,
@@ -78,10 +83,16 @@ export function validateRow(r: RawRow, sectors: string[]): RowResult {
 }
 
 // Same sector + type + listing + size, price within 5% (or missing on either side) → likely the same property.
-export type DupKey = Pick<CleanRow, "sector" | "property_type" | "listing_type" | "size_sqyd" | "price_inr">;
+// A flat with no size compares by BHK (and floor, when both have one) instead.
+export type DupKey = Pick<CleanRow, "sector" | "property_type" | "listing_type" | "size_sqyd" | "price_inr"> &
+  Partial<Pick<CleanRow, "bhk" | "floor">>;
+const sameSize = (a: DupKey, b: DupKey) =>
+  a.size_sqyd != null || b.size_sqyd != null
+    ? Number(a.size_sqyd) === Number(b.size_sqyd)
+    : !!a.bhk && a.bhk === b.bhk && (!a.floor || !b.floor || a.floor.toLowerCase() === b.floor.toLowerCase());
 export function isLikelyDup(a: DupKey, b: DupKey): boolean {
   return a.sector === b.sector && a.property_type === b.property_type && a.listing_type === b.listing_type &&
-    Number(a.size_sqyd) === Number(b.size_sqyd) &&
+    sameSize(a, b) &&
     (a.price_inr == null || b.price_inr == null ||
       Math.abs(a.price_inr - b.price_inr) <= 0.05 * Math.max(a.price_inr, b.price_inr));
 }
@@ -93,7 +104,7 @@ export function mapHeader(h: string): ColKey | null {
     if (s === c.key.replace(/_/g, "") || s === c.label.toLowerCase().replace(/[^a-z]/g, "")) return c.key;
   }
   const extra: Record<string, ColKey> = {
-    type: "property_type", propertytype: "property_type", size: "size_sqyd", area: "size_sqyd", gaj: "size_sqyd",
+    type: "property_type", propertytype: "property_type", size: "size_sqyd", bedrooms: "bhk", config: "bhk", area: "size_sqyd", gaj: "size_sqyd",
     sale: "listing_type", salerent: "listing_type", phone: "owner_phone", mobile: "owner_phone", contact: "owner_phone",
     owner: "owner_name", name: "owner_name", demand: "price", pricers: "price", remarks: "notes", park: "park_facing",
   };

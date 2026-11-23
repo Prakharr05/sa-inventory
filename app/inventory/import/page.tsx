@@ -54,7 +54,7 @@ function Importer() {
     if (!sectorKey) { setExisting([]); return; }
     const t = setTimeout(async () => {
       const { data } = await supabase.from("properties")
-        .select("id,sector,property_type,listing_type,size_sqyd,price_inr")
+        .select("id,sector,property_type,listing_type,size_sqyd,price_inr,bhk,floor")
         .in("sector", sectorKey.split("|")).neq("status", "sold");
       setExisting(data ?? []);
     }, 400);

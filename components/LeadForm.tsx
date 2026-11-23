@@ -206,7 +206,7 @@ export default function LeadForm({ id: initialId }: { id: string | null }) {
           {matches.map((p) => (
             <div key={p.id} className="match">
               <a href={`/inventory/property?id=${p.id}`}>
-                <strong>{p.property_type.replace(/_/g, " ")} · {p.sector} · {N.formatSize(p.size_sqyd, p.property_type)}</strong>
+                <strong>{p.property_type.replace(/_/g, " ")} · {p.sector} · {N.formatSize(p.size_sqyd, p.property_type, p.bhk)}</strong>
               </a>
               <div>{N.formatINR(p.price_inr)}{[p.floor, p.facing?.replace(/_/g, " "), p.park_facing && "park"].filter(Boolean).map((x) => ` · ${x}`)}</div>
               <a className="btn wa" target="_blank" rel="noreferrer" href={whatsappLink(phone.value, propertyMessage(p))}>

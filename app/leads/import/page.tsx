@@ -5,6 +5,7 @@ import Papa from "papaparse";
 import readXlsxFile from "read-excel-file";
 import { supabase } from "@/lib/supabase";
 import AuthGate, { useIsAdmin } from "@/components/AuthGate";
+import ProcessorInbox, { InboxItem, markImported } from "@/components/ProcessorInbox";
 import { formatINR } from "@/lib/normalize";
 import { LEAD_COLUMNS, LeadKey, RawLead, emptyLead, isBlankLead, validateLead, mapLeadHeader } from "@/lib/leadImport";
 
@@ -27,6 +28,8 @@ function Importer() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [batches, setBatches] = useState<Batch[]>([]);
+  const [outboxId, setOutboxId] = useState<string | null>(null);   // the WhatsApp processor file in the grid
+  const [inboxKey, setInboxKey] = useState(0);
 
   const loadBatches = async () => {
     const { data } = await supabase.from("import_batches").select("id,file_name,row_count,created_at")
@@ -67,7 +70,7 @@ function Importer() {
     return {
       rows: table.slice(1).map((cells) => {
         const r = emptyLead();
-        map.forEach((k, i) => { if (k) r[k] = (cells[i] ?? "").trim(); });
+        map.forEach((k, i) => { if (k) r[k] = String(cells[i] ?? "").trim(); });
         return r;
       }),
       unknown,
@@ -106,7 +109,18 @@ function Importer() {
     const { rows: imported, unknown } = fromTable(table);
     setRows(pad(imported));
     setFileName(f.name);
+    setOutboxId(null);
     if (unknown.length) setMsg(`Ignored columns: ${unknown.join(", ")}`);
+  };
+
+  const onInbox = (table: string[][], item: InboxItem) => {
+    if (filled && !confirm("Replace what's in the grid with this file?")) return;
+    if (table.length < 2) { setMsg("File has no data rows"); return; }
+    const { rows: imported, unknown } = fromTable(table);
+    setRows(pad(imported));
+    setFileName(item.file_name);
+    setOutboxId(item.id);
+    setMsg(unknown.length ? `Ignored columns: ${unknown.join(", ")}` : "");
   };
 
   const commit = async () => {
@@ -116,9 +130,10 @@ function Importer() {
     const { error } = await supabase.rpc("import_leads_admin", { p_rows: payload, p_file_name: fileName ?? "manual entry" });
     setBusy(false);
     if (error) { setMsg(`Import failed: ${error.message}`); return; }
-    setMsg(`Imported ${payload.length} leads.`);
+    setMsg(`Imported ${payload.length} leads.` + (invalid ? ` ${invalid} row(s) with errors are still below — fix and import them now.` : ""));
     setRows(pad(rows.filter((_, i) => results[i] && !results[i]!.clean)));   // keep rows with errors to fix
     setFileName(null);
+    if (outboxId) { await markImported(outboxId); setOutboxId(null); setInboxKey((k) => k + 1); }
     loadBatches(); loadPhones();
   };
 
@@ -144,10 +159,12 @@ function Importer() {
         </label>
         <a className="btn" href="/leads_template.csv" download>Download template</a>
         <button onClick={() => setRows((rs) => [...rs, ...Array.from({ length: 10 }, emptyLead)])}>+ 10 rows</button>
-        <button onClick={() => { setRows(pad([])); setFileName(null); }}>Clear</button>
+        <button onClick={() => { setRows(pad([])); setFileName(null); setOutboxId(null); }}>Clear</button>
         <a className="btn" href="/leads">Back to leads</a>
         {fileName && <span className="muted">From: {fileName}</span>}
       </div>
+
+      <ProcessorInbox kind="leads" onLoad={onInbox} refreshKey={inboxKey} />
 
       <div className="grid-wrap">
         <table>

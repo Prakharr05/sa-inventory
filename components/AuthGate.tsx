@@ -33,6 +33,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
         <a href="/leads">Leads</a>
         <a href="/inventory/property">+ Add</a>
         {isAdmin && <a href="/inventory/import">Bulk add</a>}
+        {isAdmin && <a href="/whatsapp">WhatsApp</a>}
         {isAdmin && <a href="/whatsapp/projects">Projects</a>}
         <span className="spacer" />
         <span className="muted">{session.user.email}</span>

@@ -39,6 +39,9 @@ function Projects() {
     setDrafts({});
   };
   useEffect(() => {
+    // From the WhatsApp page's "Unknown projects": /whatsapp/projects?add=Bhumika fills in the Add row.
+    const add = new URLSearchParams(window.location.search).get("add");
+    if (add) setAdd({ ...blank, project: add });
     load();
     supabase.from("sectors").select("name").then(({ data }) => setSectors((data ?? []).map((d) => d.name)));
   }, []);

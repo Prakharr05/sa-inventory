@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import AuthGate, { useIsAdmin } from "@/components/AuthGate";
+import NotesPopup from "@/components/NotesPopup";
 import { formatINR, fromSqyd, leadSizeUnit, unitLabel } from "@/lib/normalize";
 import { isoDate } from "@/components/LeadForm";
 
 type Lead = {
   id: string; name: string; phone: string | null; wants: string; property_types: string[]; sectors: string[];
   size_min: number | null; size_max: number | null; budget_min: number | null; budget_max: number | null;
-  status: string; follow_up_on: string | null; source: string | null;
+  status: string; follow_up_on: string | null; source: string | null; notes: string | null;
 };
 
 const range = (a: number | null, b: number | null, fmt: (n: number) => string) =>
@@ -47,6 +48,16 @@ function Leads() {
   }, [view, q]);
 
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+
+  // Notes pop-up: the lead whose notes are open.
+  const [notesFor, setNotesFor] = useState<Lead | null>(null);
+  const saveNotes = async (l: Lead, notes: string): Promise<string | null> => {
+    const { data, error } = await supabase.from("leads").update({ notes: notes || null }).eq("id", l.id).select("id");
+    if (error) return `Save failed: ${error.message}`;
+    if (!data?.length) return "You can't edit this lead's notes";
+    setRows((rs) => rs.map((x) => (x.id === l.id ? { ...x, notes: notes || null } : x)));
+    return null;
+  };
 
   const update = async (id: string, patch: Partial<Lead>) => {
     const { error } = await supabase.from("leads").update(patch).eq("id", id);
@@ -95,6 +106,9 @@ function Leads() {
                   return r && ` · ${r} ${unitLabel(u)}`; })()}
                 {range(l.budget_min, l.budget_max, formatINR) && ` · ${range(l.budget_min, l.budget_max, formatINR)}`}
               </div>
+              {l.notes && (
+                <button className="lead-notes" title="Open notes" onClick={() => setNotesFor(l)}>📝 {l.notes}</button>
+              )}
               <div className="lead-actions">
                 <select value={l.status} onChange={(e) => update(l.id, { status: e.target.value })}>
                   <option value="new">New</option><option value="active">Active</option>
@@ -112,6 +126,10 @@ function Leads() {
         })}
         {!rows.length && <p className="muted">{view === "today" ? "No calls due today." : "No leads here."}</p>}
       </div>
+      {notesFor && (
+        <NotesPopup notes={notesFor.notes ?? ""} onClose={() => setNotesFor(null)} onSave={(n) => saveNotes(notesFor, n)}
+          title={[notesFor.name, notesFor.phone].filter(Boolean).join(" · ")} />
+      )}
     </main>
   );
 }

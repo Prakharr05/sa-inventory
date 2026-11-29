@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import AuthGate, { useIsAdmin } from "@/components/AuthGate";
+import NotesPopup from "@/components/NotesPopup";
 import { formatINR, parsePrice, parseSize, sizeUnit, unitLabel, formatSize, nocApplies, NOC_TYPES } from "@/lib/normalize";
 
 const TYPES = ["plot", "builder_floor", "kothi", "flat", "shop", "office", "land", "other"];
@@ -88,6 +89,16 @@ function Inventory() {
   useEffect(() => { const t = setTimeout(() => load(f), 300); return () => clearTimeout(t); }, [f, load]);
 
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
+
+  // Notes pop-up: the property whose notes are open.
+  const [notesFor, setNotesFor] = useState<Row | null>(null);
+  const saveNotes = async (r: Row, notes: string): Promise<string | null> => {
+    const { data, error } = await supabase.from("properties").update({ notes: notes || null }).eq("id", r.id).select("id");
+    if (error) return `Save failed: ${error.message}`;
+    if (!data?.length) return "You can't edit this property's notes";
+    setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, notes: notes || null } : x)));
+    return null;
+  };
 
   const update = async (id: string, patch: Partial<Row>) => {
     const { error } = await supabase.from("properties").update(patch).eq("id", id);
@@ -194,7 +205,11 @@ function Inventory() {
                     {r.owner?.phone && <a href={`tel:+91${r.owner.phone}`}>{r.owner.phone}</a>}
                     {r.source === "co_broker" && <span className="pill"> broker</span>}
                   </td>
-                  <td className="c" title={r.notes ?? ""}>{(r.notes ?? "").slice(0, 40)}</td>
+                  <td className="c notes-td">
+                    <button className="notes-cell" title="Open notes" onClick={() => setNotesFor(r)}>
+                      {r.notes || <span className="muted">+ note</span>}
+                    </button>
+                  </td>
                   <td className="c">
                     <input type="checkbox" checked={r.is_public} disabled={!isAdmin}
                       title={isAdmin ? "Show on website" : "Only admins can publish"}
@@ -211,6 +226,11 @@ function Inventory() {
           </tbody>
         </table>
       </div>
+      {notesFor && (
+        <NotesPopup notes={notesFor.notes ?? ""} onClose={() => setNotesFor(null)} onSave={(n) => saveNotes(notesFor, n)}
+          title={[notesFor.sector, label(notesFor.property_type), formatSize(notesFor.size_sqyd, notesFor.property_type, notesFor.bhk),
+                  notesFor.owner?.name].filter(Boolean).join(" · ")} />
+      )}
     </main>
   );
 }

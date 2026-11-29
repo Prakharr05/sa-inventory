@@ -16,6 +16,13 @@ type Lead = {
 const range = (a: number | null, b: number | null, fmt: (n: number) => string) =>
   a == null && b == null ? "" : `${a != null ? fmt(a) : "…"}–${b != null ? fmt(b) : "…"}`;
 
+// WhatsApp chat with the client ("Client of …" rows are a broker's client: no first name to use).
+function leadWhatsapp(l: Lead): string {
+  const first = /^client of/i.test(l.name) ? "" : l.name.split(/[\s(]/)[0];
+  const text = `Hi${first ? ` ${first}` : ""}, this is Sharma Associates about your property requirement.`;
+  return `https://wa.me/91${l.phone}?text=${encodeURIComponent(text)}`;
+}
+
 export default function LeadsPage() {
   return <AuthGate><Leads /></AuthGate>;
 }
@@ -106,6 +113,13 @@ function Leads() {
                   return r && ` · ${r} ${unitLabel(u)}`; })()}
                 {range(l.budget_min, l.budget_max, formatINR) && ` · ${range(l.budget_min, l.budget_max, formatINR)}`}
               </div>
+              {l.phone && (
+                <div className="lead-call">
+                  <span className="name">{l.phone}</span>
+                  <a className="btn ic" href={`tel:+91${l.phone}`}>📞 Call</a>
+                  <a className="btn ic wa" href={leadWhatsapp(l)} target="_blank" rel="noreferrer">WhatsApp</a>
+                </div>
+              )}
               {l.notes && (
                 <button className="lead-notes" title="Open notes" onClick={() => setNotesFor(l)}>📝 {l.notes}</button>
               )}

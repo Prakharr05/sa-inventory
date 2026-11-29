@@ -6,6 +6,8 @@ import readXlsxFile from "read-excel-file";
 import { supabase } from "@/lib/supabase";
 import AuthGate, { useIsAdmin } from "@/components/AuthGate";
 import ProcessorInbox, { InboxItem, markImported } from "@/components/ProcessorInbox";
+import RowPanel from "@/components/RowPanel";
+import { checkedCols, isWhatsappHeader, uncheck, withChecks } from "@/lib/rowChecks";
 import { formatINR } from "@/lib/normalize";
 import { LEAD_COLUMNS, LeadKey, RawLead, emptyLead, isBlankLead, validateLead, mapLeadHeader } from "@/lib/leadImport";
 
@@ -30,6 +32,7 @@ function Importer() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [outboxId, setOutboxId] = useState<string | null>(null);   // the WhatsApp processor file in the grid
   const [inboxKey, setInboxKey] = useState(0);
+  const [open, setOpen] = useState<number | null>(null);          // the row shown in the row panel
 
   const loadBatches = async () => {
     const { data } = await supabase.from("import_batches").select("id,file_name,row_count,created_at")
@@ -62,19 +65,37 @@ function Importer() {
   const invalid = filled - valid;
 
   // Take a row out of the grid (nothing is saved until Import, so this only drops it from this batch).
-  const removeRow = (ri: number) => setRows((rs) => pad(rs.filter((_, i) => i !== ri)));
+  const filledCount = rows.reduce((n, r, i) => (isBlankLead(r) ? n : i + 1), 0);   // last filled row
+  const removeRow = (ri: number) => {
+    setRows((rs) => pad(rs.filter((_, i) => i !== ri)));
+    setOpen((o) => (o === null ? null : o > ri ? o - 1 : o === ri ? (ri < filledCount - 1 ? ri : null) : o));
+  };
 
+  // Editing a tinted cell counts as checking it.
   const setCell = (ri: number, key: LeadKey, v: string) =>
-    setRows((rs) => rs.map((r, i) => (i === ri ? { ...r, [key]: v } : r)));
+    setRows((rs) => rs.map((r, i) => (i === ri ? uncheck({ ...r, [key]: v }, key) : r)));
+
+  const rowState = (ri: number) => {
+    const res = results[ri];
+    const warn = [notes[ri], ...(res?.warnings ?? [])].filter(Boolean).join("; ");
+    const c = res?.clean;
+    return !res ? "" : !c
+      ? <span className="bad">✕ {Object.entries(res.errors).map(([k, v]) => `${k}: ${v}`).join("; ")}</span>
+      : warn
+        ? <span className="warn">⚠ {warn}</span>
+        : <span className="ok">✓ {c.wants === "rent" ? "rent" : "buy"}
+            {c.budget_max != null ? ` · up to ${formatINR(c.budget_max)}` : ""}</span>;
+  };
 
   const fromTable = (table: string[][]) => {
-    const map = table[0].map(mapLeadHeader);
+    const map = table[0].map((h) => mapLeadHeader(h) ?? (isWhatsappHeader(h) ? "_whatsapp" : null));
     const unknown = table[0].filter((h, i) => h.trim() && !map[i]);
+    setOpen(null);
     return {
       rows: table.slice(1).map((cells) => {
         const r = emptyLead();
-        map.forEach((k, i) => { if (k) r[k] = String(cells[i] ?? "").trim(); });
-        return r;
+        map.forEach((k, i) => { if (k) (r as Record<string, string>)[k] = String(cells[i] ?? "").trim(); });
+        return withChecks(r, "leads");
       }),
       unknown,
     };
@@ -162,7 +183,7 @@ function Importer() {
         </label>
         <a className="btn" href="/leads_template.csv" download>Download template</a>
         <button onClick={() => setRows((rs) => [...rs, ...Array.from({ length: 10 }, emptyLead)])}>+ 10 rows</button>
-        <button onClick={() => { setRows(pad([])); setFileName(null); setOutboxId(null); }}>Clear</button>
+        <button onClick={() => { setRows(pad([])); setFileName(null); setOutboxId(null); setOpen(null); }}>Clear</button>
         <a className="btn" href="/leads">Back to leads</a>
         {fileName && <span className="muted">From: {fileName}</span>}
       </div>
@@ -185,37 +206,38 @@ function Importer() {
           <tbody>
             {rows.map((r, ri) => {
               const res = results[ri];
-              const warn = [notes[ri], ...(res?.warnings ?? [])].filter(Boolean).join("; ");
-              const c = res?.clean;
               return (
-                <tr key={ri}>
+                <tr key={ri} className={open === ri ? "open" : ""}>
                   <td className="idx">
                     {!isBlankLead(r) && <button className="row-x" title="Remove this row" onClick={() => removeRow(ri)}>✕</button>}
-                    {ri + 1}
+                    {isBlankLead(r) ? ri + 1 : <button className="row-open" title="Open this row" onClick={() => setOpen(ri)}>{ri + 1}</button>}
                   </td>
                   {LEAD_COLUMNS.map((col, ci) => {
                     const e = res?.errors[col.key];
+                    const chk = !e && checkedCols(r).has(col.key);
                     return (
-                      <td key={col.key} className={e ? "err" : ""} title={e ?? ""}>
+                      <td key={col.key} className={e ? "err" : chk ? "chk" : ""} title={e ?? (chk ? "The processor wasn't sure: please check" : "")}>
                         <input id={`l-${ri}-${ci}`} value={r[col.key]} placeholder={ri === 0 && "hint" in col ? col.hint : ""}
                           onChange={(ev) => setCell(ri, col.key, ev.target.value)} onPaste={onPaste(ri, ci)} />
                       </td>
                     );
                   })}
-                  <td className="state">
-                    {!res ? "" : !c
-                      ? <span className="bad">✕ {Object.entries(res.errors).map(([k, v]) => `${k}: ${v}`).join("; ")}</span>
-                      : warn
-                        ? <span className="warn">⚠ {warn}</span>
-                        : <span className="ok">✓ {c.wants === "rent" ? "rent" : "buy"}
-                            {c.budget_max != null ? ` · up to ${formatINR(c.budget_max)}` : ""}</span>}
-                  </td>
+                  <td className="state">{rowState(ri)}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+
+      {open !== null && rows[open] && !isBlankLead(rows[open]) && (
+        <RowPanel index={open} total={filledCount} columns={LEAD_COLUMNS} row={rows[open]}
+          errors={results[open]?.errors ?? {}} checks={checkedCols(rows[open])} other={rows[open]._other ?? ""}
+          whatsapp={rows[open]._whatsapp} status={rowState(open)}
+          onChange={(k, v) => setCell(open, k as LeadKey, v)}
+          onPrev={() => setOpen(Math.max(0, open - 1))} onNext={() => setOpen(Math.min(filledCount - 1, open + 1))}
+          onRemove={() => removeRow(open)} onClose={() => setOpen(null)} />
+      )}
 
       <div className="bar">
         <div className="summary">

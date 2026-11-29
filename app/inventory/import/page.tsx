@@ -6,6 +6,8 @@ import readXlsxFile from "read-excel-file";
 import { supabase } from "@/lib/supabase";
 import AuthGate, { useIsAdmin } from "@/components/AuthGate";
 import ProcessorInbox, { InboxItem, markImported } from "@/components/ProcessorInbox";
+import RowPanel from "@/components/RowPanel";
+import { checkedCols, isWhatsappHeader, uncheck, withChecks } from "@/lib/rowChecks";
 import { formatINR } from "@/lib/normalize";
 import {
   COLUMNS, ColKey, RawRow, DupKey, emptyRow, isBlank, validateRow, isLikelyDup, mapHeader,
@@ -32,6 +34,7 @@ function Importer() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [outboxId, setOutboxId] = useState<string | null>(null);   // the WhatsApp processor file in the grid
   const [inboxKey, setInboxKey] = useState(0);
+  const [open, setOpen] = useState<number | null>(null);          // the row shown in the row panel
 
   const loadBatches = async () => {
     const { data } = await supabase.from("import_batches")
@@ -72,16 +75,30 @@ function Importer() {
   }), [results, existing]);
 
   const filled = results.filter(Boolean).length;
+  const filledCount = rows.reduce((n, r, i) => (isBlank(r) ? n : i + 1), 0);   // last filled row
   const valid = results.filter((r) => r?.clean).length;
   const invalid = filled - valid;
   const flagged = results.filter((r, i) => r?.clean && (r.warnings.length || dupNotes[i])).length;
 
+  const rowState = (ri: number) => {
+    const res = results[ri];
+    return !res ? "" : !res.clean
+      ? <span className="bad">✕ {Object.keys(res.errors).length} error(s)</span>
+      : dupNotes[ri] || res.warnings.length
+        ? <span className="warn">⚠ {[dupNotes[ri], ...res.warnings].filter(Boolean).join("; ")}</span>
+        : <span className="ok">✓ {res.clean.price_inr == null ? "no price" : formatINR(res.clean.price_inr)}</span>;
+  };
+
   // ---- editing ----
   // Take a row out of the grid (nothing is saved until Import, so this only drops it from this batch).
-  const removeRow = (ri: number) => setRows((rs) => pad(rs.filter((_, i) => i !== ri)));
+  const removeRow = (ri: number) => {
+    setRows((rs) => pad(rs.filter((_, i) => i !== ri)));
+    setOpen((o) => (o === null ? null : o > ri ? o - 1 : o === ri ? (ri < filledCount - 1 ? ri : null) : o));
+  };
 
+  // Editing a tinted cell counts as checking it.
   const setCell = (ri: number, key: ColKey, v: string) =>
-    setRows((rs) => rs.map((r, i) => (i === ri ? { ...r, [key]: v } : r)));
+    setRows((rs) => rs.map((r, i) => (i === ri ? uncheck({ ...r, [key]: v }, key) : r)));
 
   // Paste a block from Excel/Sheets (tab-separated) starting at the focused cell.
   const onPaste = (ri: number, ci: number) => (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -128,13 +145,14 @@ function Importer() {
   // ---- file upload ----
   const loadTable = (table: string[][], name: string) => {
     if (table.length < 2) { setMsg("File has no data rows"); return false; }
-    const map = table[0].map(mapHeader);
+    const map = table[0].map((h) => mapHeader(h) ?? (isWhatsappHeader(h) ? "_whatsapp" : null));
     const unknown = table[0].filter((_, i) => !map[i]);
     const imported = table.slice(1).map((cells) => {
       const r = emptyRow();
-      map.forEach((k, i) => { if (k) r[k] = String(cells[i] ?? "").trim(); });
-      return r;
+      map.forEach((k, i) => { if (k) (r as Record<string, string>)[k] = String(cells[i] ?? "").trim(); });
+      return withChecks(r, "properties");
     });
+    setOpen(null);
     setRows(pad(imported));
     setFileName(name);
     if (unknown.length) setMsg(`Ignored columns: ${unknown.join(", ")}`);
@@ -196,7 +214,7 @@ function Importer() {
         </label>
         <a className="btn" href="/inventory_template.csv" download>Download template</a>
         <button onClick={() => setRows((rs) => [...rs, ...Array.from({ length: 10 }, emptyRow)])}>+ 10 rows</button>
-        <button onClick={() => { setRows(pad([])); setFileName(null); setOutboxId(null); }}>Clear</button>
+        <button onClick={() => { setRows(pad([])); setFileName(null); setOutboxId(null); setOpen(null); }}>Clear</button>
         {fileName && <span className="muted">From: {fileName}</span>}
       </div>
 
@@ -219,15 +237,16 @@ function Importer() {
             {rows.map((r, ri) => {
               const res = results[ri];
               return (
-                <tr key={ri}>
+                <tr key={ri} className={open === ri ? "open" : ""}>
                   <td className="idx">
                     {!isBlank(r) && <button className="row-x" title="Remove this row" onClick={() => removeRow(ri)}>✕</button>}
-                    {ri + 1}
+                    {isBlank(r) ? ri + 1 : <button className="row-open" title="Open this row" onClick={() => setOpen(ri)}>{ri + 1}</button>}
                   </td>
                   {COLUMNS.map((c, ci) => {
                     const e = res?.errors[c.key];
+                    const chk = !e && checkedCols(r).has(c.key);
                     return (
-                      <td key={c.key} className={e ? "err" : ""} title={e ?? ""}>
+                      <td key={c.key} className={e ? "err" : chk ? "chk" : ""} title={e ?? (chk ? "The processor wasn't sure: please check" : "")}>
                         <input
                           id={`c-${ri}-${ci}`}
                           value={r[c.key]}
@@ -239,19 +258,22 @@ function Importer() {
                       </td>
                     );
                   })}
-                  <td className="state">
-                    {!res ? "" : !res.clean
-                      ? <span className="bad">✕ {Object.keys(res.errors).length} error(s)</span>
-                      : dupNotes[ri] || res.warnings.length
-                        ? <span className="warn">⚠ {[dupNotes[ri], ...res.warnings].filter(Boolean).join("; ")}</span>
-                        : <span className="ok">✓ {res.clean.price_inr == null ? "no price" : formatINR(res.clean.price_inr)}</span>}
-                  </td>
+                  <td className="state">{rowState(ri)}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+
+      {open !== null && rows[open] && !isBlank(rows[open]) && (
+        <RowPanel index={open} total={filledCount} columns={COLUMNS} row={rows[open]}
+          errors={results[open]?.errors ?? {}} checks={checkedCols(rows[open])} other={rows[open]._other ?? ""}
+          whatsapp={rows[open]._whatsapp} status={rowState(open)}
+          onChange={(k, v) => setCell(open, k as ColKey, v)}
+          onPrev={() => setOpen(Math.max(0, open - 1))} onNext={() => setOpen(Math.min(filledCount - 1, open + 1))}
+          onRemove={() => removeRow(open)} onClose={() => setOpen(null)} />
+      )}
 
       <div className="bar">
         <div className="summary">

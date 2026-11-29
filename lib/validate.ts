@@ -1,4 +1,5 @@
 import * as N from "./normalize";
+import type { RowExtras } from "./rowChecks";
 
 // Columns of the import grid / template, in order.
 export const COLUMNS = [
@@ -21,7 +22,7 @@ export const COLUMNS = [
 ] as const;
 
 export type ColKey = (typeof COLUMNS)[number]["key"];
-export type RawRow = Record<ColKey, string>;
+export type RawRow = Record<ColKey, string> & RowExtras;   // extras: the processor's checks and WhatsApp lines
 export const emptyRow = (): RawRow =>
   Object.fromEntries(COLUMNS.map((c) => [c.key, ""])) as RawRow;
 

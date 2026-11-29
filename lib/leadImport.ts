@@ -1,4 +1,5 @@
 import * as N from "./normalize";
+import type { RowExtras } from "./rowChecks";
 
 // Columns of the leads import grid / template. Same headers as the WhatsApp processor's requirements.csv.
 export const LEAD_COLUMNS = [
@@ -20,7 +21,7 @@ export const LEAD_COLUMNS = [
 ] as const;
 
 export type LeadKey = (typeof LEAD_COLUMNS)[number]["key"];
-export type RawLead = Record<LeadKey, string>;
+export type RawLead = Record<LeadKey, string> & RowExtras;
 export const emptyLead = (): RawLead => Object.fromEntries(LEAD_COLUMNS.map((c) => [c.key, ""])) as RawLead;
 export const isBlankLead = (r: RawLead) => LEAD_COLUMNS.every((c) => !String(r[c.key] ?? "").trim());
 

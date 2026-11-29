@@ -77,3 +77,5 @@ tr.stale td { background: #fff8e6; }
 
 .paste { width: 100%; box-sizing: border-box; font: 13px/1.4 ui-monospace, monospace; padding: 8px; border: 1px solid #ccc; border-radius: 6px; }
 .report { width: 100%; height: 80vh; border: 1px solid #ddd; border-radius: 6px; background: #fff; }
+.row-x { border: none; background: none; color: #b00; padding: 0 4px 0 0; font-size: 12px; cursor: pointer; }
+.row-x:hover { color: #f00; }

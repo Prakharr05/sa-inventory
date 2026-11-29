@@ -61,6 +61,9 @@ function Importer() {
   const valid = results.filter((r) => r?.clean).length;
   const invalid = filled - valid;
 
+  // Take a row out of the grid (nothing is saved until Import, so this only drops it from this batch).
+  const removeRow = (ri: number) => setRows((rs) => pad(rs.filter((_, i) => i !== ri)));
+
   const setCell = (ri: number, key: LeadKey, v: string) =>
     setRows((rs) => rs.map((r, i) => (i === ri ? { ...r, [key]: v } : r)));
 
@@ -186,7 +189,10 @@ function Importer() {
               const c = res?.clean;
               return (
                 <tr key={ri}>
-                  <td className="idx">{ri + 1}</td>
+                  <td className="idx">
+                    {!isBlankLead(r) && <button className="row-x" title="Remove this row" onClick={() => removeRow(ri)}>✕</button>}
+                    {ri + 1}
+                  </td>
                   {LEAD_COLUMNS.map((col, ci) => {
                     const e = res?.errors[col.key];
                     return (
